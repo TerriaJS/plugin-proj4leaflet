@@ -285,7 +285,7 @@ export default class CrsModelStratum extends LoadableStratum(CrsModelTraits) {
   }
 
   @computed
-  get workbenchControls(): Partial<WorkbenchControls> | undefined {
+  get workbenchControlFlags(): Partial<WorkbenchControls> | undefined {
     if (!this.is2dMode || this.isCompatibleMapCrs) return;
 
     return {

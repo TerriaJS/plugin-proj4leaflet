@@ -67,7 +67,7 @@ export default class UnsupportedModelStratum extends LoadableStratum(
   }
 
   @computed
-  get workbenchControls(): Partial<WorkbenchControls> | undefined {
+  get workbenchControlFlags(): Partial<WorkbenchControls> | undefined {
     if (!this.isMapUsingCustomCrs) return;
 
     // disable all workbench controls except short report and about data
