@@ -1,4 +1,9 @@
-export const defaultCrsDefinitions = [
+import StratumFromTraits from "terriajs/lib/Models/Definition/StratumFromTraits";
+import { CrsDefinitionTraits } from "./PluginModelTraits";
+
+type CrsDefinition = Partial<StratumFromTraits<CrsDefinitionTraits>>;
+
+const defaultCrsDefinitions: CrsDefinition[] = [
   {
     crs: "EPSG:3857",
     name: "Web Mercator"
@@ -13,3 +18,5 @@ export const defaultCrsDefinitions = [
     clipLayersToRectangle: false
   }
 ];
+
+export default defaultCrsDefinitions;

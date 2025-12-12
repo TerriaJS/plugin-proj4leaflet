@@ -1,7 +1,9 @@
 import proj4 from "proj4";
 import extraProj4Definitions from "proj4js-definitions";
+import ImageryProvider from "terriajs-cesium/Source/Scene/ImageryProvider";
 import {
   CatalogMemberTraits,
+  MappableMixin,
   MappableTraits,
   Model,
   mixTraits
@@ -14,9 +16,13 @@ import CrsTraits, {
 import ImageryProviderTraits from "terriajs/lib/Traits/TraitsClasses/ImageryProviderTraits";
 import LegendOwnerTraits from "terriajs/lib/Traits/TraitsClasses/LegendOwnerTraits";
 
-export const CustomCrsTilingSchemeName = "customCrsTilingScheme";
+export const Proj4LeafletTilingSchemeGeneratorName =
+  "proj4LeafletTilingSchemeGenerator";
 
-export type CrsModel = Model<CrsModelTraits>;
+export type CrsModel = Model<CrsModelTraits> &
+  MappableMixin.Instance & {
+    getImageryProviderForCrs: (crs: string) => ImageryProvider;
+  };
 
 export class CrsModelTraits extends mixTraits(
   CrsTraits,
@@ -28,9 +34,10 @@ export class CrsModelTraits extends mixTraits(
 
 export function isCrsModel(model: any): model is CrsModel {
   return (
-    model &&
+    MappableMixin.isMixedInto(model) &&
     hasTraits(model, CrsTraits, "crs") &&
-    hasTraits(model, MappableTraits, "show")
+    hasTraits(model, MappableTraits, "show") &&
+    "getImageryProviderForCrs" in model
   );
 }
 
