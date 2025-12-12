@@ -1,12 +1,10 @@
 import { computed, makeObservable, reaction, runInAction, when } from "mobx";
-import { fromPromise } from "mobx-utils";
 import {
   CatalogMemberMixin,
   CreateModel,
-  Terria,
   ViewerMode
 } from "terriajs-plugin-api";
-import TilingSchemeGenerator from "terriajs/lib/Map/ImageryProvider/TilingSchemeGenerator";
+import TilingSchemeRegistry from "terriajs/lib/Map/ImageryProvider/TilingSchemeRegistry";
 import LoadableStratum from "terriajs/lib/Models/Definition/LoadableStratum";
 import {
   BaseModel,
@@ -16,37 +14,16 @@ import StratumOrder from "terriajs/lib/Models/Definition/StratumOrder";
 import createStratumInstance from "terriajs/lib/Models/Definition/createStratumInstance";
 import PreviewViewer from "terriajs/lib/ViewModels/PreviewViewer";
 import TerriaViewer from "terriajs/lib/ViewModels/TerriaViewer";
-import BaseMapsStratum from "./BaseMapsStratum";
-import {
-  CustomCrsTilingSchemeName,
-  isCrsHandledByTerria,
-  isCrsModel,
-  isKnownCrs
-} from "./Crs";
+import { CrsModel, isCrsHandledByTerria, isCrsModel, isKnownCrs } from "./Crs";
 import CrsModelStratum from "./CrsModelStratum";
-import UnsupportedModelStratum from "./UnsupportedModelStratum";
 import PluginModelTraits, {
-  BASEMAP_CRS,
-  CrsDefinitionTraits
+  CrsDefinitionTraits,
+  USE_BASEMAP_CRS
 } from "./PluginModelTraits";
-import { defaultCrsDefinitions } from "./defaultCrsDefinitions";
+import Proj4TilingScheme from "./Proj4TilingScheme";
+import UnsupportedModelStratum from "./UnsupportedModelStratum";
+import defaultCrsDefinitions from "./defaultCrsDefinitions";
 
-// Lazy load leafelt but keep alive
-const leafletCrsPromise = computed(
-  () => fromPromise(import("./LeafeltWithCrs")),
-  {
-    keepAlive: true
-  }
-);
-
-const lazyLeafletCrs = () =>
-  leafletCrsPromise
-    .get()
-    .case({ fulfilled: (mod) => mod, pending: () => undefined });
-
-/**
- * The plugin instance
- */
 export default class PluginModel extends CreateModel(PluginModelTraits) {
   static readonly type = "customProjections";
   readonly type = PluginModel.type;
@@ -64,16 +41,13 @@ export default class PluginModel extends CreateModel(PluginModelTraits) {
     }
   }
 
-  static getInstance(terria: Terria): PluginModel | undefined {
-    return terria.getModelById(PluginModel, PluginModel.type);
-  }
-
   /**
    * Setup overrides (only when the plugin is enabled)
    *
    * Note that we don't currently destroy the setup once the plugin has been enabled!
    */
   private setup() {
+    // Runs once when the plugin has been enabled
     when(
       () => this.enabled === true,
       () => {
@@ -81,20 +55,20 @@ export default class PluginModel extends CreateModel(PluginModelTraits) {
           PluginDefaultStratum.stratumName,
           new PluginDefaultStratum(this)
         );
-        this.registerTilingSchemeGenerator();
+        this.registerProj4TilingSchemeGenerator();
         this.overrideLeafletViewer();
-        this.overrideCrsModels();
-        this.overrideBaseMapsModel();
+        this.overrideModels();
       }
     );
   }
 
   /**
-   * Register our custom tiling scheme generator
+   * Register our custom tiling scheme generator with Terria
    */
-  private registerTilingSchemeGenerator() {
-    TilingSchemeGenerator.register(CustomCrsTilingSchemeName, (crs) => {
-      // Use the tiling scheme only if it is a custom CRS that we support
+  private registerProj4TilingSchemeGenerator() {
+    TilingSchemeRegistry.register(Proj4TilingScheme.tilingSchemeName, (crs) => {
+      // Build custom tiling scheme only if it is a custom CRS that we support
+      // and not handled by Terria
       if (
         !crs ||
         isCrsHandledByTerria(crs) ||
@@ -105,79 +79,19 @@ export default class PluginModel extends CreateModel(PluginModelTraits) {
 
       // Build the tiling scheme for the custom CRS
       const definition = this.crsDefinitions.find((def) => def.crs === crs);
-      return lazyLeafletCrs()?.CustomCrsTilingScheme.build(crs, definition);
+      return Proj4TilingScheme.build(crs, definition);
     });
   }
 
-  /**
-   * Override standard Terria Leaflet viewer if the plugin is enabled and the
-   * current CRS is a custom CRS.
-   */
-  private overrideLeafletViewer() {
-    const originalLoader = TerriaViewer.Loaders[ViewerMode.Leaflet];
-    TerriaViewer.Loaders[ViewerMode.Leaflet] = async (terriaViewer) => {
-      const originalPromise = originalLoader(terriaViewer);
-      if (!this.enabled) {
-        return originalPromise;
-      }
-
-      let mapCrs: string | undefined;
-      if (terriaViewer instanceof PreviewViewer) {
-        // If this is a preview viewer use the CRS of the previewed item as the map CRS.
-        if (isCrsModel(terriaViewer.previewed)) {
-          mapCrs = terriaViewer.previewed.previewCrs;
-        }
-      } else {
-        mapCrs = this.currentCrs;
-      }
-
-      const { leafletWithCrs, buildProjCrs } = await leafletCrsPromise.get();
-
-      return runInAction(() => {
-        const mapCrsDefinition = this.crsDefinitions.find(
-          (def) => def.crs === mapCrs
-        );
-
-        const projCrs =
-          mapCrs && !isCrsHandledByTerria(mapCrs)
-            ? buildProjCrs(mapCrs, mapCrsDefinition)
-            : undefined;
-
-        if (!projCrs) {
-          return originalPromise;
-        }
-
-        return originalPromise.then((Leaflet) => {
-          return leafletWithCrs(Leaflet, projCrs, mapCrsDefinition);
-        });
-      });
-    };
-  }
-
-  /**
-   * Add override stratum for models that have CrsTraits
-   */
-  private overrideCrsModels() {
-    return reaction(
+  private overrideModels() {
+    reaction(
       () => this.terria.modelValues,
       (models) => {
         models.forEach((model) => {
           if (isCrsModel(model)) {
-            if (this.enabled) {
-              // Add stratum to model if it does not exist
-              CrsModelStratum.ensureStratum(model, this);
-            } else {
-              // Remove stratum if plugin is disabled
-              CrsModelStratum.removeStratum(model);
-            }
+            CrsModelStratum.ensureStratum(model, this);
           } else if (CatalogMemberMixin.isMixedInto(model)) {
-            if (this.enabled) {
-              // Add stratum to model if it does not exist
-              UnsupportedModelStratum.ensureStratum(model, this);
-            } else {
-              // Remove stratum if plugin is disabled
-              UnsupportedModelStratum.removeStratum(model);
-            }
+            UnsupportedModelStratum.ensureStratum(model, this);
           }
         });
       },
@@ -185,14 +99,73 @@ export default class PluginModel extends CreateModel(PluginModelTraits) {
     );
   }
 
-  private overrideBaseMapsModel() {
-    const baseMaps = this.terria.baseMapsModel;
-    if (!baseMaps.strata.has(BaseMapsStratum.stratumName)) {
-      baseMaps.strata.set(
-        BaseMapsStratum.stratumName,
-        new BaseMapsStratum(baseMaps)
+  overrideLeafletViewer() {
+    const originalLoader = TerriaViewer.ViewerLoaders.leaflet;
+    TerriaViewer.ViewerLoaders.leaflet = async (viewer) => {
+      let mapCrs: string | undefined;
+      if (viewer instanceof PreviewViewer) {
+        // If this is a preview viewer use the CRS of the previewed item as the map CRS.
+        if (isCrsModel(viewer.previewed)) {
+          mapCrs = viewer.previewed.previewCrs;
+        }
+      } else {
+        mapCrs = this.activeCrs;
+      }
+
+      if (!mapCrs || isCrsHandledByTerria(mapCrs)) {
+        return originalLoader(viewer);
+      }
+
+      const mapCrsDefinition = this.crsDefinitions.find(
+        (def) => def.crs === mapCrs
       );
+
+      const { buildProjCrs, generateCustomCrsLeafletViewer } = await import(
+        "./CustomCrsLeaflet"
+      );
+
+      return runInAction(() => {
+        const projCrs =
+          mapCrs && !isCrsHandledByTerria(mapCrs)
+            ? buildProjCrs(mapCrs, mapCrsDefinition)
+            : undefined;
+
+        if (!projCrs) {
+          return originalLoader(viewer);
+        }
+
+        return generateCustomCrsLeafletViewer(projCrs);
+      });
+    };
+  }
+
+  /**
+   * CRS of active main viewer base map
+   */
+  @computed
+  get baseMapCrs(): string | undefined {
+    return isCrsModel(this.terria.mainViewer.baseMap)
+      ? this.terria.mainViewer.baseMap.crs
+      : isCrsModel(this.terria.mainViewer.loadingBaseMap)
+      ? this.terria.mainViewer.loadingBaseMap.crs
+      : undefined;
+  }
+
+  /**
+   * The CRS to use in 2D mode
+   */
+  @computed
+  get activeCrs(): string | undefined {
+    if (this.terria.mainViewer.viewerMode !== ViewerMode.Leaflet) {
+      return;
     }
+
+    const crs =
+      this.selectedCrs === USE_BASEMAP_CRS ? this.baseMapCrs : this.selectedCrs;
+
+    return crs && this.allAvailableCrs.includes(crs) && isKnownCrs(crs)
+      ? crs
+      : "EPSG:3857";
   }
 
   @computed
@@ -201,23 +174,18 @@ export default class PluginModel extends CreateModel(PluginModelTraits) {
   }
 
   /**
-   * The CRS to use in 2D mode
+   * Returns the CRS to use for the given model
    */
-  @computed
-  get currentCrs(): string {
-    const crs =
-      this.selectedCrs === BASEMAP_CRS ? this.baseMapCrs : this.selectedCrs;
-    return crs && this.allAvailableCrs.includes(crs) && isKnownCrs(crs)
-      ? crs
-      : "EPSG:3857";
-  }
+  getModelCrsOverride(model: CrsModel): string | undefined {
+    const viewer = this.terria.mainViewer;
+    const baseMap = viewer.baseMap ?? viewer.loadingBaseMap;
+    if ((baseMap as any) === model) {
+      // To avoid cyclic dependency, base maps must define their CRS in catalog definition
+      return;
+    }
 
-  @computed
-  private get baseMapCrs(): string | undefined {
-    return isCrsModel(this.terria.mainViewer.baseMap)
-      ? this.terria.mainViewer.baseMap.crs
-      : isCrsModel(this.terria.mainViewer.loadingBaseMap)
-      ? this.terria.mainViewer.loadingBaseMap.crs
+    return this.activeCrs
+      ? model.availableCrs.find((crs) => crs === this.activeCrs)
       : undefined;
   }
 }

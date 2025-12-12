@@ -6,7 +6,7 @@ import {
   primitiveTrait
 } from "terriajs-plugin-api";
 
-export const BASEMAP_CRS = "basemapcrs";
+export const USE_BASEMAP_CRS = "usebasemapcrs";
 
 export class PointTraits extends ModelTraits {
   @primitiveTrait({
@@ -105,9 +105,9 @@ export default class PluginModelTraits extends ModelTraits {
   @primitiveTrait({
     type: "string",
     name: "Selected CRS",
-    description: `The CRS to use for Leaflet map. This can be an EPSG code (eg 'EPSG:3031') or the literal value '${BASEMAP_CRS}' which sets it to the CRS of the active basemap.`
+    description: `The CRS to use for Leaflet map. This can be an EPSG code (eg 'EPSG:3031') or the literal value '${USE_BASEMAP_CRS}' which sets it to the CRS of the active basemap.`
   })
-  selectedCrs?: string | undefined = BASEMAP_CRS;
+  selectedCrs?: string | undefined = USE_BASEMAP_CRS;
 
   @objectArrayTrait({
     type: CrsDefinitionTraits,

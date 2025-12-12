@@ -6,7 +6,7 @@ import Ellipsoid from "terriajs-cesium/Source/Core/Ellipsoid";
 import MapProjection from "terriajs-cesium/Source/Core/MapProjection";
 import CesiumMath from "terriajs-cesium/Source/Core/Math";
 import Rectangle from "terriajs-cesium/Source/Core/Rectangle";
-import { TerriaTilingScheme } from "terriajs/lib/Map/ImageryProvider/TilingSchemeGenerator";
+import { TerriaTilingScheme } from "terriajs/lib/Map/ImageryProvider/TilingSchemeRegistry";
 import Model from "terriajs/lib/Models/Definition/Model";
 import { CrsDefinitionTraits } from "./PluginModelTraits";
 import { buildProjCrs } from "./buildProjCrs";
@@ -36,7 +36,12 @@ class CustomMapProjection implements MapProjection {
   }
 }
 
-export default class CustomCrsTilingScheme implements TerriaTilingScheme {
+/**
+ * A TilingScheme that supports custom projection using Proj4
+ */
+export default class Proj4TilingScheme implements TerriaTilingScheme {
+  static readonly tilingSchemeName = "proj4TilingScheme";
+
   readonly ellipsoid: Ellipsoid;
   readonly projection: MapProjection;
   readonly rectangle: Rectangle;
@@ -80,11 +85,11 @@ export default class CustomCrsTilingScheme implements TerriaTilingScheme {
   static build(
     crs: string,
     crsDefinition?: Model<CrsDefinitionTraits>
-  ): CustomCrsTilingScheme | undefined {
+  ): Proj4TilingScheme | undefined {
     const projCrs = buildProjCrs(crs, crsDefinition);
     return (
       projCrs &&
-      new CustomCrsTilingScheme({
+      new Proj4TilingScheme({
         crs: projCrs,
         tileWidth: 256,
         tileHeight: 256
@@ -94,6 +99,7 @@ export default class CustomCrsTilingScheme implements TerriaTilingScheme {
 
   private getNumberOfTilesAtLevel(level: number): L.Point {
     // get bounds in pixel space for the given zoom level
+    debugger;
     const bounds = this.projCrs.getProjectedBounds(level);
     if (!bounds?.min || !bounds?.max) {
       return L.point([Infinity, Infinity]);
